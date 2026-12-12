@@ -41,6 +41,13 @@ All paths are prefixed with `/api/`.
 | GET | `wallet/transactions/` | Read only the authenticated user's ledger entries |
 | POST | `wallet/recharges/` | Start a pending recharge (USER accounts only) |
 | POST | `wallet/recharges/callback/` | Mock callback with `reference`, `amount`, and `status` (`SUCCESS` or `FAILED`) |
+| POST | `sessions/` | Create a consultation request with `per_minute_cost` (USER accounts only) |
+| GET | `sessions/` | List only the authenticated user's sessions or provider's assigned sessions |
+| GET | `sessions/{id}/` | Retrieve an owned or assigned session |
+| POST | `sessions/{id}/assign/` | Assign a provider using `provider` (staff only) |
+| POST | `sessions/{id}/accept/` | Accept an assigned session (assigned provider only) |
+| POST | `sessions/{id}/start/` | Start an accepted session (owner only; requires five minutes' cost in wallet) |
+| POST | `sessions/{id}/end/` | Complete an active session (owner or assigned provider) |
 
 Recharge references are generated as UUIDs unless provided by the caller. A
 callback checks the reference and exact decimal amount. Terminal recharge states
@@ -49,5 +56,13 @@ ledger row in the same database transaction. The mock callback is intentionally
 unauthenticated for local integration; a real payment integration must verify the
 payment provider's signature before enabling this endpoint publicly.
 
-The `consultations` and `billing` apps are registered as empty foundations;
-consultation billing is not implemented in this stage.
+Consultations follow `UNASSIGNED → ASSIGNED → ACCEPTED_BY_PROVIDER →
+IN_PROGRESS → COMPLETED`. Session transitions are handled by a dedicated
+service; lifecycle fields are read-only through the API and in admin. The
+session's positive `per_minute_cost` is supplied when the user creates the
+request, then cannot be changed after the session starts. Starting requires a
+wallet balance of at least five times that cost, and a database constraint
+prevents more than one active session per user. Ending records the actor and
+duration, but periodic minute billing is not implemented in this stage.
+Consultation records inherit the domain soft-delete fields and are audit
+logged; admin access is read-only so lifecycle updates remain service-managed.
