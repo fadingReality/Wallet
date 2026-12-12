@@ -1,8 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from apps.core import clock
 from apps.wallets.models import Wallet
 
 from .models import ConsultationSession
@@ -111,7 +111,7 @@ def start_session(*, actor, session_id):
             }
         )
 
-    session.started_at = timezone.now()
+    session.started_at = clock.now()
     session.status = ConsultationSession.Status.IN_PROGRESS
     try:
         with transaction.atomic():
@@ -123,68 +123,14 @@ def start_session(*, actor, session_id):
     return session
 
 
-def _finish_session(session, *, ended_by, ending_reason):
-    if session.started_at is None:
-        raise ValidationError({"status": "The active session has no start time."})
-    session.ended_at = timezone.now()
-    session.ended_by = ended_by
-    session.ending_reason = ending_reason
-    session.status = ConsultationSession.Status.COMPLETED
-    session.actual_duration_seconds = max(
-        0,
-        int((session.ended_at - session.started_at).total_seconds()),
-    )
-    session.save(
-        update_fields=[
-            "ended_at",
-            "ended_by",
-            "ending_reason",
-            "status",
-            "actual_duration_seconds",
-            "updated_at",
-        ]
-    )
-    return session
-
-
-@transaction.atomic
 def end_session(*, actor, session_id):
-    if not actor.is_authenticated or actor.role not in ("USER", "PROVIDER"):
-        raise PermissionDenied("Only the session owner or assigned provider may end it.")
+    from apps.billing.services import terminate_session
 
-    session = _get_locked_session(session_id)
-    if actor.role == "USER":
-        if session.user_id != actor.pk:
-            raise PermissionDenied("Only the session owner may end this session.")
-        ended_by = ConsultationSession.EndedBy.USER
-        reason = ConsultationSession.EndingReason.USER_REQUEST
-    else:
-        if session.provider_id != actor.pk:
-            raise PermissionDenied("Only the assigned provider may end this session.")
-        ended_by = ConsultationSession.EndedBy.PROVIDER
-        reason = ConsultationSession.EndingReason.PROVIDER_REQUEST
-
-    if session.status != ConsultationSession.Status.IN_PROGRESS:
-        raise ValidationError({"status": "Only active sessions can be ended."})
-    return _finish_session(session, ended_by=ended_by, ending_reason=reason)
+    return terminate_session(actor=actor, session_id=session_id)
 
 
-@transaction.atomic
 def end_session_for_insufficient_balance(*, session_id):
     """Background task hook to end a session when its wallet can't cover another minute."""
-    session = _get_locked_session(session_id)
-    if session.status != ConsultationSession.Status.IN_PROGRESS:
-        raise ValidationError({"status": "Only active sessions can be ended."})
-    try:
-        wallet = Wallet.objects.select_for_update().get(user_id=session.user_id)
-    except Wallet.DoesNotExist as exc:
-        raise ValidationError({"wallet": "The session owner does not have a wallet."}) from exc
-    if wallet.balance >= session.per_minute_cost:
-        raise ValidationError(
-            {"wallet": "The wallet can cover the next billable minute."}
-        )
-    return _finish_session(
-        session,
-        ended_by=ConsultationSession.EndedBy.SYSTEM,
-        ending_reason=ConsultationSession.EndingReason.INSUFFICIENT_BALANCE,
-    )
+    from apps.billing.services import end_session_for_insufficient_balance as end_for_balance
+
+    return end_for_balance(session_id=session_id)

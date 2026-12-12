@@ -197,7 +197,7 @@ class ConsultationSessionApiTests(APITestCase):
         now = timezone.now()
         self.client.force_authenticate(self.user)
 
-        with patch("apps.consultations.services.timezone.now", return_value=now):
+        with patch("apps.core.clock.now", return_value=now):
             response = self.client.post(reverse("session-start", args=[session.pk]))
 
         self.assertEqual(response.status_code, 200)
@@ -276,10 +276,10 @@ class ConsultationSessionApiTests(APITestCase):
         started_at = timezone.now()
         ended_at = started_at + timedelta(seconds=95)
         self.client.force_authenticate(self.user)
-        with patch("apps.consultations.services.timezone.now", return_value=started_at):
+        with patch("apps.core.clock.now", return_value=started_at):
             self.client.post(reverse("session-start", args=[session.pk]))
 
-        with patch("apps.consultations.services.timezone.now", return_value=ended_at):
+        with patch("apps.core.clock.now", return_value=ended_at):
             response = self.client.post(reverse("session-end", args=[session.pk]))
 
         self.assertEqual(response.status_code, 200)
