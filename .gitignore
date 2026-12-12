@@ -60,3 +60,10 @@ dist/
 
 # Jupyter
 .ipynb_checkpoints/
+
+# Ignore all migration files
+**/migrations/*.py
+
+# Keep migrations directory and __init__.py
+!**/migrations/
+!**/migrations/__init__.py
