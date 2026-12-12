@@ -236,3 +236,8 @@ erDiagram
 - **Concurrency limitation:** row-lock behavior and simultaneous-request
   concurrency tests require PostgreSQL; the project's default SQLite test
   environment cannot reliably demonstrate that behavior.
+
+## AI assistance
+
+AI tools assisted with implementation, tests, and documentation. The changes
+were reviewed and validated with the Django test suite; all 69 tests passed.
